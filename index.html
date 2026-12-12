@@ -2040,23 +2040,26 @@ async function fetchMono(amount, from, to) {
   } catch { return null; }
 }
 
-// Партнёрские ссылки для кнопок «Перевести через…». Пока партнёрских ID
-// нет — обычные ссылки сервисов. Те же ссылки — в env бота на Render.
+// Партнёрские кнопки «Перевести через…». Ссылки здесь не хранятся: кнопка
+// ведёт через функцию go — она считает клик для /stats в боте и отправляет на
+// партнёрскую ссылку, которую владелец задал командой /partner в боте
+// (пока ссылки нет — на обычный сайт сервиса). Ключ — имя в сравнении.
+const PARTNER_GO = 'https://daicafgagkvinbtqifbc.supabase.co/functions/v1/go';
 const PARTNER_LINKS = {
-  'Wise': 'https://wise.com/',
-  'Western Union': 'https://www.westernunion.com/',
-  'MoneyGram': 'https://www.moneygram.com/',
-  'PayPal (Xoom)': 'https://www.xoom.com/',
-  'USDT P2P (Binance)': 'https://p2p.binance.com/',
-  'Monobank': 'https://www.monobank.ua/',
+  'Wise': 'wise', 'Western Union': 'westernunion', 'MoneyGram': 'moneygram',
+  'PayPal (Xoom)': 'xoom', 'USDT P2P (Binance)': 'binance', 'Binance': 'binance',
+  'OKX': 'okx', 'Bybit': 'bybit', 'Monobank': 'monobank', 'ПриватБанк': 'privatbank',
+  'Remitly': 'remitly', 'WorldRemit': 'worldremit', 'Instarem': 'instarem',
+  'PayPal': 'paypal', 'OFX': 'ofx', 'Skrill': 'skrill', 'Revolut': 'revolut', 'Paysend': 'paysend',
 };
 let partnerButtons = [];
 function openPartner(i) {
   const name = partnerButtons[i];
-  const url = PARTNER_LINKS[name];
-  if (!url) return;
+  const slug = PARTNER_LINKS[name];
+  if (!slug) return;
   haptic('light');
-  track('app_partner_click', name, lastTransfer ? `${lastTransfer.from}-${lastTransfer.to}` : undefined);
+  const uid = TG?.initDataUnsafe?.user?.id || 0;
+  const url = `${PARTNER_GO}?p=${slug}&s=app&c=miniapp` + (uid ? `&u=${uid}` : '');
   if (TG?.openLink) TG.openLink(url); else window.open(url, '_blank', 'noopener');
 }
 
