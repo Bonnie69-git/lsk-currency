@@ -339,6 +339,18 @@ body.light-theme .swap-btn-float { background:#ffffff; color:#000000; }
 .news-src { color:var(--t-emphasis); font-weight:600; }
 .news-img { width:64px; height:64px; border-radius:12px; object-fit:cover; flex-shrink:0; background:var(--card2); }
 
+/* РЕКЛАМА (AdsGram): одна нативная карточка во «Новостях», Pro без рекламы */
+.ad-box { margin-top:14px; }
+.ad-box[hidden] { display:none; }
+.ad-head { display:flex; justify-content:space-between; align-items:center; font-size:11px; color:var(--sub); margin:0 4px 6px; }
+.ad-pro { background:none; border:none; padding:0; color:var(--t-emphasis); font:600 11px 'Inter',sans-serif; cursor:pointer; }
+.ad-card { background:var(--card); border:1px solid var(--border); border-radius:20px; padding:10px 12px; overflow:hidden; }
+.ad-task { display:block; color:var(--text); --adsgram-task-font-size:14px; --adsgram-task-icon-size:44px; --adsgram-task-icon-title-gap:12px; --adsgram-task-icon-border-radius:12px; --adsgram-task-button-width:96px; }
+.ad-btn { display:flex; align-items:center; justify-content:center; height:34px; padding:0 14px; white-space:nowrap; border-radius:var(--rf); background:var(--t); color:var(--t-contrast); font:600 13px 'Inter',sans-serif; }
+.ad-btn.claim { background:var(--up); color:#0c0b11; }
+.ad-btn.done { background:var(--card2); color:var(--sub); }
+.ad-reward { font-size:11px; color:var(--sub); }
+
 /* LOADING */
 .loading { text-align:center; padding:50px 20px; color:var(--sub); font-size:13px; }
 .spinner { width:28px; height:28px; border:2px solid var(--border); border-top-color:var(--t-emphasis); border-radius:50%; animation:spin 0.7s linear infinite; margin:0 auto 14px; }
@@ -510,6 +522,7 @@ body.light-theme .footer { color:#555; }
 <div class="section" id="tab-news">
   <div class="page-title" data-ru="Новости рынка" data-en="Market news">Новости рынка</div>
   <div id="news-list"><div class="loading"><div class="spinner"></div>Загрузка...</div></div>
+  <div class="ad-box" id="ad-task-box" hidden></div>
   <div class="footer-note" id="news-foot"></div>
 </div>
 
@@ -665,6 +678,80 @@ const LS = {
   set(k, v) { try { localStorage.setItem(k, v); } catch {} },
   json(k, d) { try { return JSON.parse(localStorage.getItem(k)) || d; } catch { return d; } },
 };
+
+// ===== РЕКЛАМА (AdsGram) =====
+// Ненавязчиво: одна нативная карточка внизу «Новостей» и изредка полноэкранная
+// реклама при переходе между вкладками (не на конвертере, не в первые минуты,
+// не чаще раза в gap_min минут и не больше per_day раз в день).
+// Pro и всё, что открыто не в Telegram, рекламы не видят. Статус Pro и ID блоков
+// отдаёт функция miniapp-me (app_config miniapp_ads) — менять без выкладки.
+// Пока сервер не ответил «не Pro» — реклама не грузится вовсе.
+const ADS_SDK = 'https://sad.adsgram.ai/js/sad.min.js';
+const AD_T0 = Date.now();
+let adCfg = null, adInt = null, adBusy = false;
+function loadScriptOnce(src) {
+  return new Promise((ok, fail) => {
+    if (document.querySelector(`script[src="${src}"]`)) return ok();
+    const el = document.createElement('script');
+    el.src = src; el.async = true; el.onload = () => ok(); el.onerror = fail;
+    document.head.appendChild(el);
+  });
+}
+async function initAds() {
+  if (!TG?.initData) return;
+  let me;
+  try {
+    const r = await fetch('https://daicafgagkvinbtqifbc.supabase.co/functions/v1/miniapp-me', {
+      headers: {'x-init-data': TG.initData}, signal: AbortSignal.timeout(10000),
+    });
+    if (!r.ok) return;
+    me = await r.json();
+  } catch { return; }
+  if (!me || me.pro || !me.ads) return;
+  adCfg = me.ads;
+  try { await loadScriptOnce(ADS_SDK); } catch { return; }
+  if (!window.Adsgram) return;
+  if (adCfg.int) { try { adInt = window.Adsgram.init({blockId: adCfg.int}); } catch { adInt = null; } }
+  if (adCfg.task) mountTaskAd();
+}
+function mountTaskAd() {
+  const box = document.getElementById('ad-task-box');
+  if (!box || box.dataset.on) return;
+  box.dataset.on = '1';
+  box.innerHTML = `<div class="ad-head"><span data-ru="Реклама" data-en="Ad">${T('Реклама', 'Ad')}</span>
+      <button class="ad-pro" onclick="openProFromAd()" data-ru="Без рекламы с Pro ›" data-en="No ads with Pro ›">${T('Без рекламы с Pro ›', 'No ads with Pro ›')}</button></div>
+    <div class="ad-card"><adsgram-task class="ad-task" data-block-id="${escHtml(adCfg.task)}" data-debug="false">
+      <span slot="reward" class="ad-reward" data-ru="Поддержка LSK Currency" data-en="Supports LSK Currency">${T('Поддержка LSK Currency', 'Supports LSK Currency')}</span>
+      <div slot="button" class="ad-btn" data-ru="Открыть" data-en="Open">${T('Открыть', 'Open')}</div>
+      <div slot="claim" class="ad-btn claim" data-ru="Проверить" data-en="Check">${T('Проверить', 'Check')}</div>
+      <div slot="done" class="ad-btn done" data-ru="Готово" data-en="Done">${T('Готово', 'Done')}</div>
+    </adsgram-task></div>`;
+  const task = box.querySelector('adsgram-task');
+  const hide = () => { box.hidden = true; };
+  task.addEventListener('onBannerNotFound', hide);
+  task.addEventListener('onError', hide);
+  task.addEventListener('onTooLongSession', hide);
+  box.hidden = false;
+}
+function openProFromAd() {
+  haptic('light');
+  const url = 'https://t.me/currency_lsk_bot?start=pro';
+  if (TG?.openTelegramLink) TG.openTelegramLink(url); else window.open(url, '_blank', 'noopener');
+}
+function maybeShowInterstitial(tab) {
+  if (!adInt || !adCfg || adBusy || tab === 'conv') return;
+  if (Date.now() - AD_T0 < adCfg.delay_sec * 1000) return;
+  const today = new Date().toISOString().slice(0, 10);
+  const [day, cnt] = String(LS.get('lsk_ad_day', '')).split('|');
+  const shown = day === today ? Number(cnt) || 0 : 0;
+  if (shown >= adCfg.per_day) return;
+  if (Date.now() - Number(LS.get('lsk_ad_last', 0)) < adCfg.gap_min * 60000) return;
+  adBusy = true;
+  LS.set('lsk_ad_last', Date.now());
+  LS.set('lsk_ad_day', today + '|' + (shown + 1));
+  // Чуть позже, чтобы сначала открылась вкладка, а реклама встала «между» экранами
+  setTimeout(() => { adInt.show().catch(() => {}).finally(() => { adBusy = false; }); }, 350);
+}
 
 let rates = {}, cryptoPrices = {}, cryptoChanges = {}, ratesYesterday = {};
 let chartInstance = null, chartCode = null, chartPeriod = '30', chartName = '';
@@ -1703,6 +1790,7 @@ function switchTab(n) {
   if(n==='saved') { renderSaved(); loadAlerts(); loadDigest(); }
   if(n==='news') loadNews();
   window.scrollTo(0,0);
+  maybeShowInterstitial(n);
 }
 
 // THEMES
@@ -2602,6 +2690,7 @@ function applyStartParams() {
 applyStartParams();
 applyLang();
 initCurPickers();
+initAds();
 document.getElementById('tr-amount').addEventListener('keydown', e => { if (e.key === 'Enter') runTransfer(); });
 loadFiat(); loadCrypto(); loadMetals(); loadDailyChanges();
 if (DG_OPEN_ON_START) { dgAutoOpen = true; switchTab('saved'); }
